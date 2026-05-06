@@ -113,5 +113,5 @@ async def mykeys(interaction: discord.Interaction):
         embed = discord.Embed(title="📊 Your Keys", description=f"**Keys:** {user[0]}\n**Tier:** {user[1]}", color=discord.Color.green())
     await interaction.response.send_message(embed=embed, ephemeral=True)
 
-TOKEN = "MTUwMTU0ODU4Njk4OTY0OTkzMQ.Gl_8zT.e_2dOlfYhdWPqXtkK7dHOz8J59XEYhiobPPpk8"
+TOKEN = os.getenv("DISCORD_TOKEN")
 bot.run(TOKEN)
