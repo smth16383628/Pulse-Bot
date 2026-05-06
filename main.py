@@ -1,16 +1,13 @@
 import discord
 from discord.ext import commands
-from discord.ui import Button, View
 import sqlite3
 from datetime import datetime
 import os
 
-# Bot setup
 intents = discord.Intents.default()
 intents.message_content = True
 bot = commands.Bot(command_prefix="/", intents=intents)
 
-# Database setup
 def init_db():
     conn = sqlite3.connect('pulse_users.db')
     c = conn.cursor()
@@ -56,9 +53,8 @@ def use_key(discord_id):
     if not user:
         return False, "You haven't purchased any keys yet!"
     if user[0] <= 0:
-        return False, "You have no keys remaining! Purchase more in #pricing"
-    c.execute("UPDATE users SET keys_remaining = keys_remaining - 1 WHERE discord_id = ?",
-             (discord_id,))
+        return False, "You have no keys remaining!"
+    c.execute("UPDATE users SET keys_remaining = keys_remaining - 1 WHERE discord_id = ?", (discord_id,))
     conn.commit()
     c.execute("SELECT keys_remaining FROM users WHERE discord_id = ?", (discord_id,))
     new_count = c.fetchone()[0]
@@ -100,17 +96,15 @@ async def generate(interaction: discord.Interaction):
     user = c.fetchone()
     conn.close()
     if not user:
-        await interaction.followup.send("❌ You haven't been assigned any keys yet! Contact an admin.", ephemeral=True)
+        await interaction.followup.send("❌ You haven't been assigned any keys yet!", ephemeral=True)
         return
     if user[0] <= 0:
         await interaction.followup.send("❌ You have no keys remaining!", ephemeral=True)
         return
     success, new_count = use_key(interaction.user.id)
-    import random
-    import string
+    import random, string
     key = ''.join(random.choices(string.ascii_uppercase + string.digits, k=12))
     embed = discord.Embed(title="🔑 Your Key", description=f"```{key}```\nKeys remaining: **{new_count}**", color=discord.Color.blue())
-    embed.set_footer(text="Don't share this key!")
     await interaction.followup.send(embed=embed, ephemeral=True)
 
 @bot.tree.command(name="mykeys", description="Check your remaining keys")
@@ -121,13 +115,12 @@ async def mykeys(interaction: discord.Interaction):
     user = c.fetchone()
     conn.close()
     if not user:
-        embed = discord.Embed(title="No Purchase Found", description="You haven't purchased any keys yet!", color=discord.Color.red())
+        embed = discord.Embed(title="No Purchase", description="You haven't purchased yet!", color=discord.Color.red())
     else:
-        keys, tier, date = user
-        embed = discord.Embed(title="📊 Your Keys", description=f"**Keys:** {keys}\n**Tier:** {tier}\n**Date:** {date}", color=discord.Color.green())
+        embed = discord.Embed(title="📊 Your Keys", description=f"**Keys:** {user[0]}\n**Tier:** {user[1]}\n**Date:** {user[2]}", color=discord.Color.green())
     await interaction.response.send_message(embed=embed, ephemeral=True)
 
-@bot.tree.command(name="balance", description="[ADMIN] Check user's key balance")
+@bot.tree.command(name="balance", description="[ADMIN] Check user balance")
 async def balance(interaction: discord.Interaction, user: discord.User):
     if not interaction.user.guild_permissions.administrator:
         await interaction.response.send_message("❌ You don't have permission!", ephemeral=True)
@@ -135,14 +128,16 @@ async def balance(interaction: discord.Interaction, user: discord.User):
     conn = sqlite3.connect('pulse_users.db')
     c = conn.cursor()
     c.execute("SELECT keys_remaining, tier, purchase_date FROM users WHERE discord_id = ?", (user.id,))
-    user_data = c.fetchone()
+    data = c.fetchone()
     conn.close()
-    if not user_data:
-        embed = discord.Embed(title="No Purchase", description=f"{user.mention} hasn't purchased anything yet.", color=discord.Color.red())
+    if not data:
+        embed = discord.Embed(title="No Purchase", description=f"{user.mention} hasn't purchased.", color=discord.Color.red())
     else:
-        keys, tier, date = user_data
-        embed = discord.Embed(title=f"{user.name}'s Balance", description=f"**Keys:** {keys}\n**Tier:** {tier}\n**Date:** {date}", color=discord.Color.blue())
+        embed = discord.Embed(title=f"{user.name}'s Balance", description=f"**Keys:** {data[0]}\n**Tier:** {data[1]}\n**Date:** {data[2]}", color=discord.Color.blue())
     await interaction.response.send_message(embed=embed, ephemeral=True)
 
-TOKEN = os.getenv("DISCORD_TOKEN", "MTUwMTU0ODU4Njk4OTY0OTkzMQ.G2YpDK.se86-jsAJpwW_6YQXGltNRmv9poDN103VtrrJA")
+TOKEN = os.getenv("DISCORD_TOKEN")
+if not TOKEN:
+    print("ERROR: DISCORD_TOKEN not set in environment!")
+    exit(1)
 bot.run(TOKEN)
