@@ -1,0 +1,117 @@
+import discord
+from discord.ext import commands
+import sqlite3
+from datetime import datetime
+import os
+
+intents = discord.Intents.default()
+intents.message_content = True
+bot = commands.Bot(command_prefix="/", intents=intents)
+
+def init_db():
+    conn = sqlite3.connect('pulse_users.db')
+    c = conn.cursor()
+    c.execute('''CREATE TABLE IF NOT EXISTS users
+                 (discord_id INTEGER PRIMARY KEY, 
+                  keys_remaining INTEGER,
+                  tier TEXT,
+                  purchase_date TEXT)''')
+    conn.commit()
+    conn.close()
+
+init_db()
+
+TIER_CONFIG = {
+    "1month": {"keys": 1, "price": "3 USD"},
+    "3month": {"keys": 3, "price": "6 USD"},
+    "1year": {"keys": 12, "price": "17 USD"}
+}
+
+def assign_keys(discord_id, tier):
+    conn = sqlite3.connect('pulse_users.db')
+    c = conn.cursor()
+    keys = TIER_CONFIG[tier]["keys"]
+    date = datetime.now().strftime("%Y-%m-%d")
+    c.execute("SELECT * FROM users WHERE discord_id = ?", (discord_id,))
+    user = c.fetchone()
+    if user:
+        new_total = user[1] + keys
+        c.execute("UPDATE users SET keys_remaining = ?, tier = ?, purchase_date = ? WHERE discord_id = ?",
+                 (new_total, tier, date, discord_id))
+    else:
+        c.execute("INSERT INTO users VALUES (?, ?, ?, ?)",
+                 (discord_id, keys, tier, date))
+    conn.commit()
+    conn.close()
+    return keys
+
+def use_key(discord_id):
+    conn = sqlite3.connect('pulse_users.db')
+    c = conn.cursor()
+    c.execute("SELECT keys_remaining FROM users WHERE discord_id = ?", (discord_id,))
+    user = c.fetchone()
+    if not user or user[0] <= 0:
+        return False, "No keys remaining!"
+    c.execute("UPDATE users SET keys_remaining = keys_remaining - 1 WHERE discord_id = ?", (discord_id,))
+    conn.commit()
+    c.execute("SELECT keys_remaining FROM users WHERE discord_id = ?", (discord_id,))
+    new_count = c.fetchone()[0]
+    conn.close()
+    return True, new_count
+
+@bot.event
+async def on_ready():
+    print(f"✅ {bot.user} is online!")
+    try:
+        synced = await bot.tree.sync()
+        print(f"Synced {len(synced)} command(s)")
+    except Exception as e:
+        print(e)
+
+@bot.tree.command(name="assign", description="[ADMIN] Assign keys to a user")
+async def assign(interaction: discord.Interaction, user: discord.User, tier: str):
+    if not interaction.user.guild_permissions.administrator:
+        await interaction.response.send_message("❌ You don't have permission!", ephemeral=True)
+        return
+    if tier not in TIER_CONFIG:
+        await interaction.response.send_message(f"❌ Invalid tier! Use: 1month, 3month, or 1year", ephemeral=True)
+        return
+    keys = assign_keys(user.id, tier)
+    embed = discord.Embed(title="✅ Keys Assigned!", description=f"**{user.mention}** received **{keys}** keys for **{tier}**", color=discord.Color.green())
+    await interaction.response.send_message(embed=embed)
+    try:
+        dm_embed = discord.Embed(title="🎉 Keys Assigned!", description=f"You have **{keys}** keys to generate!", color=discord.Color.green())
+        await user.send(embed=dm_embed)
+    except:
+        pass
+
+@bot.tree.command(name="generate", description="Generate a key")
+async def generate(interaction: discord.Interaction):
+    await interaction.response.defer(ephemeral=True)
+    conn = sqlite3.connect('pulse_users.db')
+    c = conn.cursor()
+    c.execute("SELECT keys_remaining FROM users WHERE discord_id = ?", (interaction.user.id,))
+    user = c.fetchone()
+    conn.close()
+    if not user or user[0] <= 0:
+        await interaction.followup.send("❌ You have no keys!", ephemeral=True)
+        return
+    success, new_count = use_key(interaction.user.id)
+    embed = discord.Embed(title="🔑 Key Generated", description=f"Keys remaining: **{new_count}**", color=discord.Color.blue())
+    await interaction.followup.send(embed=embed, ephemeral=True)
+
+@bot.tree.command(name="mykeys", description="Check your keys")
+async def mykeys(interaction: discord.Interaction):
+    conn = sqlite3.connect('pulse_users.db')
+    c = conn.cursor()
+    c.execute("SELECT keys_remaining, tier FROM users WHERE discord_id = ?", (interaction.user.id,))
+    user = c.fetchone()
+    conn.close()
+    if not user:
+        embed = discord.Embed(title="No Purchase", description="You haven't purchased yet!", color=discord.Color.red())
+    else:
+        embed = discord.Embed(title="📊 Your Keys", description=f"**Keys:** {user[0]}\n**Tier:** {user[1]}", color=discord.Color.green())
+    await interaction.response.send_message(embed=embed, ephemeral=True)
+
+TOKEN = "MTUwMTU0ODU4Njk4OTY0OTkzMQ.Gl_8zT.e_2dOlfYhdWPqXtkK7dHOz8J59XEYhiobPPpk8"
+bot.run(TOKEN)
